@@ -9,7 +9,27 @@ export default function robots(): MetadataRoute.Robots {
             {
                 userAgent: '*',
                 allow: ['/', '/p/'],
-                disallow: ['/api/', '/dashboard/', '/admin/'],
+                disallow: ['/api/', '/dashboard/', '/admin/', '/auth/', '/i/'],
+            },
+            // Bulk scrapers with no search/answer-engine upside — they only burn
+            // bandwidth and function time (Bytespider is the usual Singapore burst).
+            // Well-behaved ones obey this; the middleware 403s the ones that don't.
+            {
+                userAgent: [
+                    'Bytespider',
+                    'PetalBot',
+                    'SemrushBot',
+                    'AhrefsBot',
+                    'MJ12bot',
+                    'DotBot',
+                    'BLEXBot',
+                    'DataForSeoBot',
+                    'ImagesiftBot',
+                    'Barkrowler',
+                    'SerpstatBot',
+                    'MegaIndex',
+                ],
+                disallow: '/',
             },
             // AI indexers — allow full access to all public content so the product
             // appears in AI-generated answers (ChatGPT, Perplexity, Claude, Gemini, etc.)
@@ -24,7 +44,6 @@ export default function robots(): MetadataRoute.Robots {
                     'anthropic-ai',    // Anthropic crawler
                     'cohere-ai',       // Cohere
                     'Diffbot',         // Diffbot knowledge graph
-                    'Bytespider',      // ByteDance AI
                     'CCBot',           // Common Crawl (feeds many LLMs)
                     'ia_archiver',     // Internet Archive
                 ],

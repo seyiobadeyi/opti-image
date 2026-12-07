@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { cache } from 'react';
 import matter from 'gray-matter';
 import { notFound } from 'next/navigation';
 import { unified } from 'unified';
@@ -34,8 +35,65 @@ interface PostFrontmatter {
     faq?: BlogFaqItem[];
 }
 
+/**
+ * Frontmatter index of every post file, parsed ONCE per server instance.
+ *
+ * The files in `_posts` are baked into the deployment and never change while an
+ * instance is alive, so re-reading + gray-matter-parsing all ~500 of them on every
+ * request (blog index, sitemap, related posts, revalidate crons…) was the single
+ * biggest source of Fluid Active CPU burn. Only the *publish-time filter* depends
+ * on the clock, so that stays per-call and is O(n) over an in-memory array.
+ */
+interface IndexedPost extends BlogPostMeta {
+    /** Epoch ms of `date`; 0 when there is no date (always published). */
+    ts: number;
+}
+
+let postIndexCache: IndexedPost[] | null = null;
+
+function loadPostIndex(): IndexedPost[] {
+    if (postIndexCache) return postIndexCache;
+    if (!fs.existsSync(postsDirectory)) {
+        postIndexCache = [];
+        return postIndexCache;
+    }
+    const entries: IndexedPost[] = fs
+        .readdirSync(postsDirectory)
+        .filter((fileName) => fileName.endsWith('.md'))
+        .map((fileName) => {
+            const slug = fileName.replace(/\.md$/, '');
+            const fm = matter(fs.readFileSync(path.join(postsDirectory, fileName), 'utf8')).data as PostFrontmatter & { description?: string };
+            return {
+                slug,
+                title: fm.title,
+                date: fm.date,
+                excerpt: fm.excerpt ?? fm.description ?? '',
+                ts: fm.date ? new Date(fm.date).getTime() : 0,
+            };
+        })
+        .sort((a, b) => (a.date < b.date ? 1 : -1));
+    postIndexCache = entries;
+    return entries;
+}
+
+/** Published posts, newest first. */
+export function getSortedPostsData(): BlogPostMeta[] {
+    const now = Date.now();
+    return loadPostIndex()
+        .filter((p) => !p.ts || p.ts <= now)
+        .map(({ slug, title, date, excerpt }) => ({ slug, title, date, excerpt }));
+}
+
+/** Cheap metadata lookup (no markdown rendering) — null when unknown or not yet live. */
+export function getPostMeta(slug: string): BlogPostMeta | null {
+    const p = loadPostIndex().find((x) => x.slug === slug);
+    if (!p || (p.ts && p.ts > Date.now())) return null;
+    return { slug: p.slug, title: p.title, date: p.date, excerpt: p.excerpt };
+}
+
 export function getPostCount(): number {
-    return getSortedPostsData().length;
+    const now = Date.now();
+    return loadPostIndex().filter((p) => !p.ts || p.ts <= now).length;
 }
 
 export function getTotalPages(): number {
@@ -43,40 +101,13 @@ export function getTotalPages(): number {
 }
 
 export function getPostsForPage(page: number): BlogPostMeta[] {
-    const all = getSortedPostsData();
     const start = (page - 1) * POSTS_PER_PAGE;
-    return all.slice(start, start + POSTS_PER_PAGE);
-}
-
-export function getSortedPostsData(): BlogPostMeta[] {
-    if (!fs.existsSync(postsDirectory)) return [];
-    const fileNames = fs.readdirSync(postsDirectory);
-    const allPostsData: BlogPostMeta[] = fileNames
-        .map((fileName) => {
-            const slug = fileName.replace(/\.md$/, '');
-            const fullPath = path.join(postsDirectory, fileName);
-            const fileContents = fs.readFileSync(fullPath, 'utf8');
-            const matterResult = matter(fileContents);
-            const data = matterResult.data as PostFrontmatter;
-            const fm = matterResult.data as PostFrontmatter & { description?: string };
-            return { slug, title: data.title, date: data.date, excerpt: fm.excerpt ?? fm.description ?? '' };
-        })
-        .filter((post) => isPublished(post.date));
-    return allPostsData.sort((a, b) => (a.date < b.date ? 1 : -1));
+    return getSortedPostsData().slice(start, start + POSTS_PER_PAGE);
 }
 
 /** Used by generateStaticParams and the staggered revalidation batcher — must exclude not-yet-live posts so a future post's URL can't be reached just because its file is already deployed. */
 export function getAllPostSlugs(): Array<{ params: { slug: string } }> {
-    if (!fs.existsSync(postsDirectory)) return [];
-    return fs.readdirSync(postsDirectory)
-        .filter((fileName) => {
-            const fullPath = path.join(postsDirectory, fileName);
-            const { data } = matter(fs.readFileSync(fullPath, 'utf8'));
-            return isPublished((data as PostFrontmatter).date);
-        })
-        .map((fileName) => ({
-            params: { slug: fileName.replace(/\.md$/, '') },
-        }));
+    return getSortedPostsData().map((p) => ({ params: { slug: p.slug } }));
 }
 
 /** Extract h2/h3 headings from rendered HTML for the TOC. */
@@ -138,9 +169,16 @@ export function getRelatedPosts(currentSlug: string, count = 3): BlogPostMeta[] 
     return nearby.length >= count ? nearby : others.slice(0, count);
 }
 
-export async function getPostData(slug: string): Promise<BlogPostData> {
+/**
+ * `cache()` dedupes within a single render pass: generateMetadata and the page
+ * component both call this, and without it the markdown→HTML pipeline ran twice
+ * per page render.
+ */
+export const getPostData = cache(async function getPostData(slug: string): Promise<BlogPostData> {
+    // Slugs are [a-z0-9-] only — reject anything else before touching the filesystem
+    // (also blocks path traversal) so junk/scanner URLs 404 for free.
+    if (!/^[a-z0-9-]+$/.test(slug) || !loadPostIndex().some((p) => p.slug === slug)) notFound();
     const fullPath = path.join(postsDirectory, `${slug}.md`);
-    if (!fs.existsSync(fullPath)) notFound();
     const fileContents = fs.readFileSync(fullPath, 'utf8');
 
     const matterResult = matter(fileContents);
@@ -181,4 +219,4 @@ export async function getPostData(slug: string): Promise<BlogPostData> {
         summary: data.summary,
         faq: data.faq,
     };
-}
+});

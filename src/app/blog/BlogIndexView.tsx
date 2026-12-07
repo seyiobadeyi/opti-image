@@ -1,0 +1,130 @@
+import { getPostsForPage, getTotalPages, getPostCount, POSTS_PER_PAGE } from '@/lib/markdown';
+import Link from 'next/link';
+import type { BlogPostMeta } from '@/types';
+
+/** Shared, fully static blog index — pagination lives in the path (/blog/page/N), not the query string, so no request ever forces a dynamic render. */
+export default function BlogIndexView({ page }: { page: number }): React.JSX.Element {
+    const totalPages = getTotalPages();
+    const totalPosts = getPostCount();
+    const safePage = Math.min(Math.max(1, page), totalPages);
+    const posts: BlogPostMeta[] = getPostsForPage(safePage);
+
+    return (
+        <div style={{ background: '#fff', minHeight: '100vh', color: '#111827' }}>
+        <div style={{ maxWidth: '1100px', margin: '0 auto', padding: '120px 24px 80px' }}>
+
+            {/* Header */}
+            <div style={{ maxWidth: '680px', marginBottom: '60px' }}>
+                <h1 style={{ fontSize: 'clamp(2rem, 5vw, 3rem)', fontWeight: 800, marginBottom: '16px', letterSpacing: '-0.02em', lineHeight: 1.1 }}>
+                    The Optimage Journal
+                </h1>
+                <p style={{ fontSize: '1.1rem', color: '#374151', lineHeight: 1.65 }}>
+                    Practical guides, data-driven research, and real-world insights on image optimization, web performance, and building faster digital products.
+                </p>
+                <p style={{ fontSize: '0.8rem', color: '#9ca3af', marginTop: '12px' }}>
+                    {totalPosts} article{totalPosts !== 1 ? 's' : ''} published
+                </p>
+            </div>
+
+            {posts.length === 0 ? (
+                <div style={{ padding: '40px', background: '#ffffff', borderRadius: '16px', border: '1px solid #e5e7eb', textAlign: 'center' }}>
+                    <h3 style={{ marginBottom: '16px' }}>Content Generating...</h3>
+                    <p style={{ color: '#374151' }}>New articles are on the way. Check back soon.</p>
+                </div>
+            ) : (
+                <>
+                    {/* Card grid */}
+                    <div className="blog-grid">
+                        {posts.map(({ slug, date, title, excerpt }: BlogPostMeta) => (
+                            <Link key={slug} href={`/blog/${slug}`} className="blog-card">
+                                <span className="blog-card-date">
+                                    {new Date(date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
+                                </span>
+                                <h2 className="blog-card-title">{title}</h2>
+                                <p className="blog-card-excerpt">{excerpt}</p>
+                                <span className="blog-card-cta">
+                                    Read article <span>→</span>
+                                </span>
+                            </Link>
+                        ))}
+                    </div>
+
+                    {/* Pagination */}
+                    {totalPages > 1 && (
+                        <div style={{
+                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            gap: '8px', marginTop: '56px', flexWrap: 'wrap',
+                        }}>
+                            {safePage > 1 ? (
+                                <Link
+                                    href={safePage === 2 ? '/blog' : `/blog/page/${safePage - 1}`}
+                                    style={{
+                                        padding: '8px 18px', borderRadius: '10px',
+                                        border: '1px solid #e5e7eb',
+                                        color: '#111827', textDecoration: 'none',
+                                        fontSize: '0.88rem', fontWeight: 600,
+                                    }}
+                                >
+                                    ← Previous
+                                </Link>
+                            ) : (
+                                <span style={{ padding: '8px 18px', borderRadius: '10px', border: '1px solid #e5e7eb', color: '#9ca3af', fontSize: '0.88rem', opacity: 0.35 }}>
+                                    ← Previous
+                                </span>
+                            )}
+
+                            {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => {
+                                const isActive = page === safePage;
+                                const show = page === 1 || page === totalPages || Math.abs(page - safePage) <= 1;
+                                const showEllipsis = (page === safePage - 2 && safePage > 3) || (page === safePage + 2 && safePage < totalPages - 2);
+
+                                if (showEllipsis) return <span key={`e-${page}`} style={{ color: '#9ca3af', fontSize: '0.88rem' }}>…</span>;
+                                if (!show) return null;
+                                return (
+                                    <Link
+                                        key={page}
+                                        href={page === 1 ? '/blog' : `/blog/page/${page}`}
+                                        style={{
+                                            padding: '8px 14px', borderRadius: '10px',
+                                            border: `1px solid ${isActive ? '#db5a42' : '#e5e7eb'}`,
+                                            background: isActive ? '#db5a42' : 'transparent',
+                                            color: isActive ? '#fff' : '#111827',
+                                            textDecoration: 'none', fontSize: '0.88rem',
+                                            fontWeight: isActive ? 700 : 500,
+                                            minWidth: '38px', textAlign: 'center',
+                                        }}
+                                    >
+                                        {page}
+                                    </Link>
+                                );
+                            })}
+
+                            {safePage < totalPages ? (
+                                <Link
+                                    href={`/blog/page/${safePage + 1}`}
+                                    style={{
+                                        padding: '8px 18px', borderRadius: '10px',
+                                        border: '1px solid #e5e7eb',
+                                        color: '#111827', textDecoration: 'none',
+                                        fontSize: '0.88rem', fontWeight: 600,
+                                    }}
+                                >
+                                    Next →
+                                </Link>
+                            ) : (
+                                <span style={{ padding: '8px 18px', borderRadius: '10px', border: '1px solid #e5e7eb', color: '#9ca3af', fontSize: '0.88rem', opacity: 0.35 }}>
+                                    Next →
+                                </span>
+                            )}
+                        </div>
+                    )}
+
+                    <p style={{ textAlign: 'center', fontSize: '0.75rem', color: '#9ca3af', marginTop: '16px' }}>
+                        Page {safePage} of {totalPages} &nbsp;·&nbsp; {POSTS_PER_PAGE} per page
+                    </p>
+                </>
+            )}
+        </div>
+        </div>
+    );
+}

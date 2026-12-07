@@ -1,46 +1,45 @@
 import { createServerClient } from '@supabase/ssr'
 import { type NextRequest, NextResponse } from 'next/server'
 
-export async function updateSession(request: NextRequest): Promise<NextResponse> {
+export async function updateSession(request: NextRequest, requireAuth = false): Promise<NextResponse> {
     let supabaseResponse = NextResponse.next({
         request,
     })
 
-    const supabase = createServerClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co',
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder',
-        {
-            cookies: {
-                getAll() {
-                    return request.cookies.getAll()
+    // Only auth-gated routes pay for a Supabase network round trip. Public pages
+    // (the vast majority of traffic, and virtually all bot traffic) skip it.
+    if (requireAuth) {
+        const supabase = createServerClient(
+            process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co',
+            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder',
+            {
+                cookies: {
+                    getAll() {
+                        return request.cookies.getAll()
+                    },
+                    setAll(cookiesToSet) {
+                        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
+                        supabaseResponse = NextResponse.next({
+                            request,
+                        })
+                        cookiesToSet.forEach(({ name, value, options }) =>
+                            supabaseResponse.cookies.set(name, value, options)
+                        )
+                    },
                 },
-                setAll(cookiesToSet) {
-                    cookiesToSet.forEach(({ name, value, options }) => request.cookies.set(name, value))
-                    supabaseResponse = NextResponse.next({
-                        request,
-                    })
-                    cookiesToSet.forEach(({ name, value, options }) =>
-                        supabaseResponse.cookies.set(name, value, options)
-                    )
-                },
-            },
+            }
+        )
+
+        // IMPORTANT: Avoid writing any logic between createServerClient and
+        // supabase.auth.getUser(). A simple mistake could make it very hard to debug
+        // issues with users being randomly logged out.
+        const {
+            data: { user },
+        } = await supabase.auth.getUser()
+
+        if (!user) {
+            return NextResponse.redirect(new URL('/?login=true', request.url))
         }
-    )
-
-    // IMPORTANT: Avoid writing any logic between createServerClient and
-    // supabase.auth.getUser(). A simple mistake could make it very hard to debug
-    // issues with users being randomly logged out.
-
-    const {
-        data: { user },
-    } = await supabase.auth.getUser()
-
-    // Protect authenticated-only routes
-    if (!user && (
-        request.nextUrl.pathname.startsWith('/admin') ||
-        request.nextUrl.pathname.startsWith('/dashboard')
-    )) {
-        return NextResponse.redirect(new URL('/?login=true', request.url))
     }
 
     // ── Geo: set country cookie for client-side currency auto-detection ──
@@ -49,14 +48,13 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
     // The paywall reads this cookie to default Nigerian users to NGN and everyone else to USD.
     const vercelCountry = request.headers.get('x-vercel-ip-country');
     const isProd = process.env.NODE_ENV === 'production';
+    const existing = request.cookies.get('optimage_country')?.value;
 
-    // In production, always trust the Vercel header when present (keeps users correct if they travel/VPN).
-    // In dev, keep it stable as US unless you manually set the cookie for testing.
-    const shouldSetGeoCookie = (!isProd && !request.cookies.has('optimage_country')) || (isProd && !!vercelCountry) || (!isProd && !!vercelCountry);
-
-    if (shouldSetGeoCookie) {
-        const country = vercelCountry ?? (isProd ? 'US' : 'US');
-        supabaseResponse.cookies.set('optimage_country', country, {
+    // Only write the cookie when it's missing or actually changed (travel/VPN). Setting it on
+    // every response added a Set-Cookie header to every page view and made responses uncacheable-looking.
+    const desired = vercelCountry ?? (existing ? undefined : 'US');
+    if (desired && desired !== existing) {
+        supabaseResponse.cookies.set('optimage_country', desired, {
             path: '/',
             maxAge: 60 * 60 * 24, // 24 hours
             httpOnly: false, // must be readable by client-side JS

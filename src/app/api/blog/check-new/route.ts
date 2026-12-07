@@ -17,35 +17,15 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
-import matter from 'gray-matter';
+import { getSortedPostsData } from '@/lib/markdown';
 
-const postsDirectory = path.join(process.cwd(), '_posts');
 const RAILWAY_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 
-interface PostFrontmatter {
-    title: string;
-    date: string;
-    excerpt: string;
-}
-
+/** Newest post that is actually LIVE — scheduled (future-dated) posts must not trigger subscriber emails early. Uses the memoized index instead of re-parsing every file. */
 function getLatestPost(): { slug: string; title: string; excerpt: string; date: string } | null {
-    if (!fs.existsSync(postsDirectory)) return null;
-
-    const files = fs.readdirSync(postsDirectory).filter(f => f.endsWith('.md'));
-    if (files.length === 0) return null;
-
-    const posts = files.map(file => {
-        const slug = file.replace(/\.md$/, '');
-        const raw = fs.readFileSync(path.join(postsDirectory, file), 'utf8');
-        const { data } = matter(raw);
-        const fm = data as PostFrontmatter;
-        return { slug, title: fm.title ?? slug, excerpt: fm.excerpt ?? '', date: fm.date ?? '' };
-    });
-
-    // Return the most recently dated post
-    return posts.sort((a, b) => (a.date < b.date ? 1 : -1))[0] ?? null;
+    const latest = getSortedPostsData()[0];
+    if (!latest) return null;
+    return { slug: latest.slug, title: latest.title ?? latest.slug, excerpt: latest.excerpt ?? '', date: latest.date ?? '' };
 }
 
 export async function GET(req: NextRequest) {

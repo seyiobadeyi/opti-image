@@ -10,16 +10,35 @@ const nextConfig = {
         destination: '/dashboard/optimize',
         permanent: false,
       },
+      // Blog pagination moved from /blog?page=N (forces a dynamic render per request)
+      // to static /blog/page/N. Keep old links + indexed URLs working.
+      {
+        source: '/blog',
+        has: [{ type: 'query', key: 'page', value: '(?<page>[2-9]|[1-9][0-9]{1,3})' }],
+        destination: '/blog/page/:page',
+        permanent: true,
+      },
+      {
+        source: '/blog',
+        has: [{ type: 'query', key: 'page' }],
+        destination: '/blog',
+        permanent: true,
+      },
     ];
   },
   // Proxy API requests to the NestJS backend during development
   async rewrites() {
     const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+    const isProd = process.env.NODE_ENV === 'production';
     return [
-      {
-        source: '/api/:path*',
-        destination: 'http://localhost:4000/api/:path*',
-      },
+      // Dev-only. In production this rewrite pointed at localhost:4000, so every
+      // unmatched /api/* probe from a scanner became a failing proxy request.
+      ...(isProd
+        ? []
+        : [{
+            source: '/api/:path*',
+            destination: 'http://localhost:4000/api/:path*',
+          }]),
       // Proxy hosted image links through the main domain
       // GET optimage.dreamintrepid.com/i/:filename → Railway /i/:filename
       {

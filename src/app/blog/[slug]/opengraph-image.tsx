@@ -1,5 +1,5 @@
 import { renderOgImage, OG_SIZE, OG_CONTENT_TYPE } from '@/lib/og';
-import { getPostData, getAllPostSlugs } from '@/lib/markdown';
+import { getPostMeta, getAllPostSlugs } from '@/lib/markdown';
 
 export const size = OG_SIZE;
 export const contentType = OG_CONTENT_TYPE;
@@ -12,12 +12,7 @@ export async function generateStaticParams(): Promise<Array<{ slug: string }>> {
 
 export default async function Image({ params }: { params: Promise<{ slug: string }> }) {
     const { slug } = await params;
-    let title = 'Optimage Blog';
-    try {
-        const post = await getPostData(slug);
-        title = post.title;
-    } catch {
-        // fall back to the generic title
-    }
+    // Metadata-only lookup: running the whole markdown→HTML pipeline just to read a title was pure waste.
+    const title = getPostMeta(slug)?.title ?? 'Optimage Blog';
     return renderOgImage({ title, eyebrow: 'Optimage Blog' });
 }

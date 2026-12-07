@@ -41,8 +41,9 @@ export async function GET(request: NextRequest) {
             revalidatePath(`/blog/${slug}`, 'page');
         }
 
-        // Always keep the blog index fresh
-        revalidatePath('/blog', 'layout');
+        // Keep the first index page fresh. NOT `'layout'`: that invalidated every
+        // /blog/* page (hundreds) and made each re-render on its next hit.
+        revalidatePath('/blog', 'page');
 
         // Ping Bing's sitemap endpoint (Google retired its sitemap ping in 2023 —
         // no longer worth calling) and submit the revalidated URLs to IndexNow,

@@ -62,9 +62,15 @@ export default function Header(): React.JSX.Element {
     }, []);
 
     useEffect(() => {
-        const pingServer = () => { apiClient.checkHealth().catch(() => {}); };
-        pingServer();
-        const keepAliveInterval = setInterval(pingServer, 5 * 60 * 1000);
+        // One warm-up ping per visit, at most once per 10 minutes per browser. The server keeps
+        // itself alive (KeepAliveService), so the old per-tab 5-minute interval only added load.
+        try {
+            const last = Number(sessionStorage.getItem('optimage_health_ping') ?? 0);
+            if (Date.now() - last > 10 * 60 * 1000) {
+                sessionStorage.setItem('optimage_health_ping', String(Date.now()));
+                apiClient.checkHealth().catch(() => {});
+            }
+        } catch { /* storage unavailable — skip the warm-up ping */ }
 
         supabase.auth.getSession().then(({ data: { session } }) => {
             if (session?.user) setUser(session.user);
@@ -88,7 +94,6 @@ export default function Header(): React.JSX.Element {
         const handleOpenModal = () => setIsAuthModalOpen(true);
         window.addEventListener('open-auth-modal', handleOpenModal);
         return () => {
-            clearInterval(keepAliveInterval);
             subscription.unsubscribe();
             window.removeEventListener('open-auth-modal', handleOpenModal);
         };

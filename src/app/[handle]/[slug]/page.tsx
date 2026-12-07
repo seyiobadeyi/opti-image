@@ -11,7 +11,15 @@ interface UserGalleryPageProps {
     searchParams: Promise<{ ownerToken?: string }>;
 }
 
+// Same shapes the server enforces (username [a-z0-9_]{≤30}, slug [a-z0-9-]{≤80}).
+// Anything else can never be a real gallery, so 404 BEFORE spending an origin
+// round trip — this is what stops scanner URLs like /wp-admin/setup-config from
+// each costing a function invocation plus a Railway lookup.
+const HANDLE_RE = /^[a-z0-9_]{1,30}$/i;
+const SLUG_RE = /^[a-z0-9-]{1,80}$/i;
+
 async function fetchGalleryMeta(slug: string): Promise<GalleryPublicMeta | null> {
+    if (!SLUG_RE.test(slug)) return null;
     const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
     try {
         const res = await fetch(`${apiUrl}/api/gallery/public/${slug}`, {
@@ -28,7 +36,7 @@ export async function generateMetadata({ params }: UserGalleryPageProps): Promis
     const { handle: username, slug } = await params;
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://optimage.dreamintrepid.com';
 
-    const gallery = await fetchGalleryMeta(slug);
+    const gallery = HANDLE_RE.test(username) ? await fetchGalleryMeta(slug) : null;
     if (!gallery || (gallery.owner_username && gallery.owner_username !== username)) {
         return { title: 'Gallery — Optimage', robots: { index: false, follow: false } };
     }
@@ -65,7 +73,7 @@ export default async function UserGalleryPage({ params, searchParams }: UserGall
     const { ownerToken } = await searchParams;
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://optimage.dreamintrepid.com';
 
-    const gallery = await fetchGalleryMeta(slug);
+    const gallery = HANDLE_RE.test(username) ? await fetchGalleryMeta(slug) : null;
 
     // 404 if gallery doesn't exist or belongs to a different user
     if (!gallery || (gallery.owner_username && gallery.owner_username !== username)) {

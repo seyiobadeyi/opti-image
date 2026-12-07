@@ -2,7 +2,7 @@
  * GET /api/blog/pending
  *
  * Called every ~10 minutes by the Railway server's BlogPublishTriggerService.
- * Finds posts whose scheduled `date` fell within the last PENDING_WINDOW_MINUTES
+ * Finds posts whose scheduled `date` fell since the caller's last tick (`?since=`)
  * (i.e. they just went live), force-revalidates their pages + the blog index +
  * sitemap so the next visitor/crawler gets fresh content immediately, and
  * reports their URLs back so the caller can submit them to IndexNow.
@@ -20,8 +20,11 @@ import { getSortedPostsData } from '@/lib/markdown';
 
 export const runtime = 'nodejs';
 
-// Wider than the cron's tick interval so a slow tick or cold start never skips a slot.
-const PENDING_WINDOW_MINUTES = 20;
+// Fallback lookback when the caller doesn't say when it last checked. The Railway
+// trigger passes `?since=<epoch ms of its previous tick>` so windows tile exactly:
+// no post is announced twice and none is skipped.
+const DEFAULT_WINDOW_MINUTES = 10;
+const MAX_WINDOW_MINUTES = 120;
 
 export async function GET(request: NextRequest) {
     const secret = process.env.REVALIDATE_SECRET;
@@ -32,18 +35,25 @@ export async function GET(request: NextRequest) {
 
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://optimage.dreamintrepid.com';
     const now = Date.now();
-    const windowMs = PENDING_WINDOW_MINUTES * 60 * 1000;
+    const sinceParam = Number(request.nextUrl.searchParams.get('since'));
+    const maxLookback = now - MAX_WINDOW_MINUTES * 60 * 1000;
+    const since = Number.isFinite(sinceParam) && sinceParam > 0
+        ? Math.max(sinceParam, maxLookback)
+        : now - DEFAULT_WINDOW_MINUTES * 60 * 1000;
 
     const justPublished = getSortedPostsData().filter((post) => {
         const publishedAt = new Date(post.date).getTime();
-        return publishedAt <= now && publishedAt > now - windowMs;
+        return publishedAt <= now && publishedAt > since;
     });
 
+    // Targeted invalidation only. The old `revalidatePath('/blog', 'layout')` threw
+    // away the cache for EVERY blog page (hundreds) on each publish, forcing each to
+    // be re-rendered by the next visitor/crawler — a major Fluid CPU burn.
     for (const post of justPublished) {
         revalidatePath(`/blog/${post.slug}`, 'page');
     }
     if (justPublished.length > 0) {
-        revalidatePath('/blog', 'layout');
+        revalidatePath('/blog', 'page');
         revalidatePath('/sitemap.xml');
     }
 

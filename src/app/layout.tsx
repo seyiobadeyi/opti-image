@@ -145,11 +145,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
                   description: 'Bulk image and media optimization suite. Compress, convert, and optimize images and videos.',
                   publisher: { '@id': `${SITE_URL}/#organization` },
                   inLanguage: 'en-US',
-                  potentialAction: {
-                    '@type': 'SearchAction',
-                    target: { '@type': 'EntryPoint', urlTemplate: `${SITE_URL}/blog?q={search_term_string}` },
-                    'query-input': 'required name=search_term_string',
-                  },
+                  // No SearchAction: the site has no search endpoint, and advertising
+                  // /blog?q= invited crawlers to hit a URL that did nothing.
                 },
                 {
                   '@type': 'SoftwareApplication',
